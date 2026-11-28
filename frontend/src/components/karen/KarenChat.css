@@ -47,3 +47,27 @@
 .karen-widget button:focus-visible{outline:2px solid #b8e6f6;outline-offset:2px}
 @media(max-width:520px){.karen-widget{right:12px;bottom:12px}.karen-widget .karen-panel{width:calc(100vw - 24px);height:min(560px,calc(100dvh - 100px));bottom:72px}.karen-widget .karen-panel-welcome{height:auto}.karen-widget .karen-scroll{padding:17px 11px}.karen-widget .karen-header{padding:10px 11px}.karen-widget .karen-header-avatar{width:47px;height:47px}.karen-widget .karen-heading strong{font-size:17px}.karen-widget .karen-bubble{font-size:12px}.karen-widget .karen-suggestions{margin-left:40px}}
 @media(prefers-reduced-motion:reduce){.karen-widget *{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+
+
+/* Karen business workflow links */
+.karen-widget .karen-action-link {
+  display: inline-flex;
+  align-items: center;
+  margin-top: 9px;
+  padding: 9px 13px;
+  border: 1px solid #668b9d;
+  background: #10212d;
+  color: #b8e6f6;
+  font-size: 12px;
+  text-decoration: none;
+  transition: background .16s;
+}
+
+.karen-widget .karen-action-link:hover {
+  background: #28556a;
+}
+
+.karen-widget .karen-action-link:focus-visible {
+  outline: 2px solid #b8e6f6;
+  outline-offset: 2px;
+}

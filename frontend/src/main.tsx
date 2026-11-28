@@ -39,7 +39,7 @@ import './styles/contact-home-consistency-v14.css';
 import './styles/contact-soft-pixel.css';
 import './styles/contact-reference-v18.css';
 createRoot(document.getElementById('root')!).render(
-  <StrictMode><BrowserRouter><AuthProvider><SeoManager /><App /><KarenChat /></AuthProvider></BrowserRouter></StrictMode>,
+  <StrictMode><BrowserRouter><AuthProvider><SeoManager /><App />{import.meta.env.VITE_KAREN_ENABLED === "true" && <KarenChat />}</AuthProvider></BrowserRouter></StrictMode>,
 );
 import './styles/ds-global-buttons.css';
 import './styles/ds-login-final.css';
