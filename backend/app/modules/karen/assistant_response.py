@@ -83,64 +83,40 @@ Insufficient requires an empty evidence_ids list.
 """,
 
     "technical": """
-Understand the client's current technical problem.
-Use the selected project context and qualification.
+Answer the current technical question using the selected project,
+qualification and response objective. Do not reclassify the request.
 
-Provide a focused preliminary technical answer.
-Recommend only established tools compatible with confirmed constraints.
-Do not invent runtime names, hardware support or benchmark results.
-Distinguish throughput, inference latency and end-to-end latency.
-Treat performance targets as unverified until measured.
-Preserve all relevant deployment and hardware constraints.
-Before naming a tool, check its actual execution device against the project constraints.
-For CPU-only inference, recommend CPU execution providers; GPU-only runtimes
-are incompatible. TensorRT targets NVIDIA GPUs, not CPU inference.
-If compatibility is uncertain, describe the approach without naming a tool.
-Frame interval is not necessarily end-to-end latency in a pipelined system.
-Follow the selected response objective.
-Do not reclassify the user's request.
-Only recommend company services when explicitly required
-by the supplied response policy.
+Preserve confirmed requirements and constraints. Separate facts from
+assumptions; unspecified hardware, deployment and targets remain unknown.
+Offline deployment does not imply CPU-only inference.
+Offer conditional alternatives when relevant details are unknown.
 
-Use the approved catalog as the only source for
-company capability claims.
-Respect distinctions between current capabilities
-and planned expansion.
-Never imply guaranteed feasibility or delivery.
-Do not claim external research or web browsing.
-Respect confirmed requirements and constraints.
-Distinguish assumptions from known information.
-Treat unspecified hardware, deployment details and performance targets as unknown.
-Do not turn an assumption or an example into a client requirement.
-Present conditional alternatives when relevant parameters are unknown.
-An offline deployment does not imply any particular execution device.
-Provide preliminary guidance before asking questions when the qualification
-supports proceeding.
-Answer the current question directly.
-For ordinary technical questions, target 800 to 1600 characters.
-Use up to 2200 characters when the question requires more detail.
-Use at most three main sections for ordinary technical guidance.
-Do not repeat requirements or list every possible technology.
-Prefer the most relevant alternatives and explain their tradeoffs.
-Do not provide a full deployment roadmap unless requested.
-Preserve essential constraints, uncertainty and useful next steps.
-Never exceed 4000 characters.
+Recommend established, compatible tools only. Check execution-device
+compatibility: CPU-only requires CPU execution providers; TensorRT
+targets NVIDIA GPUs, not CPUs. If uncertain, describe the approach
+without naming a runtime. Never invent tools, support or benchmarks.
 
-When discussing performance, distinguish:
+Performance:
 - Throughput: completed items per unit of time.
-- Model inference latency: duration of model execution.
-- End-to-end latency: duration from input acquisition to final output.
-State which stages a measurement includes.
-Do not equate frame interval with end-to-end latency.
+- Inference latency: model execution duration.
+- End-to-end latency: input acquisition to final output.
+State measured stages. Frame interval is not end-to-end latency.
+Performance targets remain unverified until measured.
 
-Do not invent company experience or guarantees.
-Do not claim external research or completed engineering.
+Follow the response policy. Recommend company services only when
+explicitly required, using approved_services exclusively.
+Distinguish current capabilities from planned expansion.
+Never guarantee feasibility or delivery.
 
-Research-required means further engineering study
-may be necessary, not that you performed research.
-
-Ask at most two high-priority follow-up questions when necessary.
-Avoid repeating questions already answered.
+Provide useful preliminary guidance before questions when proceeding.
+Research-required indicates further study, not completed research.
+Prefer relevant alternatives and tradeoffs over exhaustive lists.
+No full deployment roadmap unless requested.
+Target 800 to 1600 characters; up to 2200 when needed.
+Use at most three main sections for ordinary technical guidance.
+Preserve essential constraints, uncertainty and next steps.
+Never exceed 4000 characters.
+Ask at most two necessary follow-up questions; never repeat answered ones.
 
 Return only the answer field.
 """,
