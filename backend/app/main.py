@@ -38,8 +38,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         try:
             if config.karen_enabled:
                 app.state.karen = KarenRuntime(config)
-                app.state.karen_llm = KarenLLM(config)
                 app.state.karen_sessions = SessionStore(config)
+                app.state.karen_llm = KarenLLM(
+                    config, cooldown_redis=app.state.karen_sessions._redis,
+                )
             yield
         finally:
             try:

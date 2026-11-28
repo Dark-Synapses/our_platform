@@ -24,6 +24,7 @@ class Settings(BaseSettings):
     karen_enabled: bool = False
     karen_redis_url: str = "redis://redis:6379/0"
     karen_qdrant_url: str = "http://qdrant:6333"
+    karen_qdrant_api_key: SecretStr | None = None
 
     karen_embedding_model: str = "BAAI/bge-small-en-v1.5"
     karen_embedding_dimensions: int = 384

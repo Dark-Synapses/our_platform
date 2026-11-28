@@ -16,7 +16,6 @@ from app.modules.karen.qualification import QualificationError
 from app.modules.karen.resolver import QueryResolution
 from app.modules.karen.state_manager import TopicUpdate
 
-
 MESSAGE = "The RAM limit is 512 MB. What approach should we use?"
 
 
@@ -72,6 +71,12 @@ def dependencies(
         "assessment": assessment,
         "rationale": "Preliminary technical assessment",
         "questions": questions or [],
+        "matched_services": (
+            ["AI Services"]
+            if scope in {"IN_SCOPE", "PARTIALLY_IN_SCOPE"}
+            and assessment != "INSUFFICIENT_REQUIREMENTS"
+            else []
+        ),
     }
 
     llm = SimpleNamespace(

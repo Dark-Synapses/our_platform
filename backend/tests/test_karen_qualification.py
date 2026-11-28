@@ -13,7 +13,8 @@ from app.modules.karen.qualification import (
 )
 
 VALID = dict(scope="IN_SCOPE", assessment="RESEARCH_REQUIRED",
-             rationale="Novel AI problem", questions=[])
+             rationale="Novel AI problem", questions=[],
+             matched_services=["AI Services"])
 
 
 class FakeLLM:
@@ -93,6 +94,7 @@ def test_valid_clarification_contract(scope):
         "scope": scope,
         "assessment": "INSUFFICIENT_REQUIREMENTS",
         "questions": ["What training data is available?"],
+        "matched_services": [],
     })
     assert len(result.questions) == 1
 
@@ -111,6 +113,7 @@ def test_valid_out_of_scope():
         "scope": "OUT_OF_SCOPE",
         "assessment": "NOT_APPLICABLE",
         "questions": [],
+        "matched_services": [],
     })
     assert result.scope == "OUT_OF_SCOPE"
 
@@ -128,3 +131,19 @@ def test_missing_active_topic_no_provider_call():
 
     assert not llm.calls
     assert state.model_dump_json() == before
+
+
+def test_qualification_receives_authoritative_service_catalog():
+    topic = ProjectTopic(title="Custom AI application")
+    state = KarenSessionState(
+        topics={topic.topic_id: topic}, active_topic_id=topic.topic_id,
+    )
+    llm = FakeLLM(VALID)
+    asyncio.run(qualify(llm, state, "Offline computer vision"))
+    messages, _ = llm.calls[0]
+    payload = json.loads(messages[1]["content"])
+    services = {item["service"]: item["description"]
+                for item in payload["approved_services"]}
+    assert len(services) == 5
+    assert "real-time computer vision" in services["AI Services"]
+    assert "planned expansion" in services["Cybersecurity"]

@@ -35,6 +35,7 @@ def make_resolver(query="", intent="company_information"):
         "retrieval_query": query,
         "requires_clarification": False,
         "requires_technical_analysis": False,
+        "response_objective": None,
         "topic_update": {
             "title": None,
             "problem": None,
@@ -150,7 +151,7 @@ def test_real_pipeline_company_query(query):
 
             expected_query = (
                 query.strip()
-                or "Dark Synapses company information"
+                or "Dark Synapses: What services do you offer?"
             )
 
             assert result["route"] == "company"

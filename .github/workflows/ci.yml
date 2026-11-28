@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - design/corporate-design-system
+      - feature/karen-agentic-rag
   pull_request:
     branches:
       - main
@@ -32,6 +33,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Run frontend tests
+        run: npm exec -- vitest run
+
       - name: Build frontend
         run: npm run build
 
@@ -50,6 +54,24 @@ jobs:
     name: Backend Ruff and Pytest
     runs-on: ubuntu-latest
 
+    services:
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+
+    env:
+      DS_KAREN_REDIS_URL: redis://127.0.0.1:6379/0
+      DS_TEST_KAREN_REDIS: "1"
+      LANGSMITH_TRACING: "false"
+      LANGCHAIN_TRACING_V2: "false"
+      HF_HUB_DISABLE_TELEMETRY: "1"
+
     defaults:
       run:
         working-directory: backend
@@ -66,10 +88,71 @@ jobs:
           cache-dependency-path: backend/requirements-dev.txt
 
       - name: Install dependencies
-        run: python -m pip install -r requirements-dev.txt
+        run: |
+          python -m pip install -r requirements-dev.txt -c requirements-lock.txt
+          python -m pip install -r requirements-karen-lock.txt -c requirements-lock.txt
+          python -m pip check
 
       - name: Ruff lint
-        run: python -m ruff check .
+        run: python -m ruff check app tests
 
       - name: Run backend tests
         run: python -m pytest tests -q
+
+  karen-production-image:
+    name: Karen Production Image and Offline Inference
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build Karen production image
+        run: |
+          docker buildx build --load \
+            --build-arg INSTALL_KAREN=true \
+            --build-arg PRELOAD_KAREN_MODEL=true \
+            --build-arg KAREN_OFFLINE=false \
+            -t dark-synapses-backend:karen-ci \
+            -f backend/Dockerfile backend
+
+      - name: Verify dependency integrity
+        run: |
+          docker run --rm --network none \
+            --entrypoint python \
+            dark-synapses-backend:karen-ci -m pip check
+
+      - name: Verify offline model
+        run: |
+          docker run --rm -i --network none \
+            --entrypoint python \
+            dark-synapses-backend:karen-ci - <<'PYTHON'
+          import os
+          import math
+          from importlib.metadata import version
+          from fastembed import TextEmbedding
+
+          assert os.getuid() != 0
+          assert version("qdrant-client") == "1.20.0"
+
+          model = TextEmbedding(
+              model_name="BAAI/bge-small-en-v1.5",
+              cache_dir="/app/model-cache",
+              threads=2,
+              providers=["CPUExecutionProvider"],
+              local_files_only=True,
+          )
+
+          vector = next(iter(model.embed(["AI security"])))
+
+          assert vector.shape == (384,)
+          assert all(math.isfinite(float(v)) for v in vector)
+          assert any(float(v) != 0 for v in vector)
+
+          from app.main import app
+
+          print("KAREN_PRODUCTION_IMAGE: PASS")
+          PYTHON

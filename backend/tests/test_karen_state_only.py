@@ -50,7 +50,7 @@ def make_change(**kwargs):
 
 
 def make_payload(changes, **kwargs):
-    return {
+    payload = {
         "intent": "technical_consultation",
         "topic_relation": "continue",
         "target_topic_id": "T1",
@@ -67,6 +67,18 @@ def make_payload(changes, **kwargs):
         },
         **kwargs,
     }
+
+    if "response_objective" not in payload:
+        eligible = (
+            payload["intent"] == "technical_consultation"
+            and payload["requires_technical_analysis"] is True
+            and not payload["requires_clarification"]
+            and payload["topic_relation"] in {"new", "continue", "return"}
+        )
+        payload["response_objective"] = (
+            "technical_guidance" if eligible else None
+        )
+    return payload
 
 
 @pytest.mark.asyncio
@@ -102,7 +114,6 @@ async def test_valid_state_only_update():
 @pytest.mark.parametrize(
     "changes,expected_error",
     [
-        ([], "Missing retrieval query"),
         (
             [make_change(evidence="Invented evidence")],
             "Invalid state-only update",
@@ -132,25 +143,23 @@ async def test_invalid_state_only_update(changes, expected_error):
 
 
 @pytest.mark.asyncio
-async def test_noop_update_cannot_bypass_retrieval():
+async def test_grounded_repeated_fact_is_idempotent():
+    from app.modules.karen.graph import select_route
+
     state = make_state()
-
-    state.active_topic.constraints["deployment"] = (
-        "Central server only"
+    state.active_topic.constraints["deployment"] = "Central server only"
+    result = await ContextResolver(FakeLLM(make_payload([make_change()]))).resolve(
+        state, MESSAGE, extract_updates=True,
     )
-
-    llm = FakeLLM(make_payload([make_change()]))
-
-    with pytest.raises(
-        ResolutionError, match="Missing retrieval query"
-    ):
-        await ContextResolver(llm).resolve(
-            state, MESSAGE, extract_updates=True,
-        )
+    assert select_route(result.resolution) == "fact_update"
+    candidate = apply_topic_update(
+        state, result.resolution, result.topic_update, MESSAGE,
+    )
+    assert candidate == state
 
 
 @pytest.mark.asyncio
-async def test_new_topic_still_requires_query():
+async def test_new_topic_recovers_query():
     llm = FakeLLM(make_payload(
         [make_change()],
         topic_relation="new",
@@ -162,14 +171,10 @@ async def test_new_topic_still_requires_query():
         },
     ))
 
-    with pytest.raises(
-        ResolutionError, match="Missing retrieval query"
-    ):
-        await ContextResolver(llm).resolve(
-            KarenSessionState(),
-            MESSAGE,
-            extract_updates=True,
-        )
+    result = await ContextResolver(llm).resolve(
+        KarenSessionState(), MESSAGE, extract_updates=True,
+    )
+    assert result.resolution.retrieval_query == MESSAGE
 
 
 @pytest.mark.asyncio
@@ -382,6 +387,7 @@ async def test_explicit_technical_decision_routes_to_analysis():
         [],
         retrieval_query="Compare acoustic anomaly detection models",
         requires_technical_analysis=True,
+        response_objective="technical_comparison",
     )
 
     result = await ContextResolver(FakeLLM(payload)).resolve(
@@ -395,7 +401,7 @@ async def test_explicit_technical_decision_routes_to_analysis():
 
 
 @pytest.mark.asyncio
-async def test_technical_decision_requires_retrieval_query():
+async def test_technical_decision_recovers_missing_query():
     state = make_state()
     original = state.model_dump_json()
 
@@ -405,11 +411,15 @@ async def test_technical_decision_requires_retrieval_query():
         retrieval_query="",
     )
 
-    with pytest.raises(ResolutionError, match="Missing retrieval query"):
-        await ContextResolver(FakeLLM(payload)).resolve(
-            state, MESSAGE, extract_updates=True,
-        )
-
+    result = await ContextResolver(FakeLLM(payload)).resolve(
+        state, MESSAGE, extract_updates=True,
+    )
+    assert result.resolution.retrieval_query == MESSAGE
+    assert result.resolution.requires_technical_analysis is True
+    candidate = apply_topic_update(
+        state, result.resolution, result.topic_update, MESSAGE,
+    )
+    assert candidate.active_topic.constraints["deployment"] == "Central server only"
     assert state.model_dump_json() == original
 
 
@@ -579,4 +589,213 @@ async def test_unrelated_general_conversation_preserves_project():
     )
 
     assert candidate == state
+    assert state.model_dump_json() == before
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("message", [
+    "Which of your services fits my current project?",
+    "أنهي خدمة من خدماتكم مناسبة للمشروع الحالي؟",
+])
+async def test_contextual_service_recommendation(message):
+    from app.modules.karen.graph import select_route
+
+    state = make_state()
+    before = state.model_dump_json()
+
+    payload = make_payload(
+        [],
+        retrieval_query=(
+            "Recommend Dark Synapses services for acoustic "
+            "anomaly detection using healthy recordings only"
+        ),
+        requires_technical_analysis=True,
+        response_objective="service_recommendation",
+    )
+
+    result = await ContextResolver(FakeLLM(payload)).resolve(
+        state, message, extract_updates=True,
+    )
+
+    assert select_route(result.resolution) == "technical"
+    assert result.resolution.target_topic_id == state.active_topic_id
+    assert result.resolution.requires_technical_analysis is True
+    assert result.topic_update.changes == []
+    assert result.topic_update.title is None
+    assert result.topic_update.problem is None
+
+    candidate = apply_topic_update(
+        state, result.resolution, result.topic_update, message,
+    )
+
+    assert candidate.topics == state.topics
+    assert candidate.active_topic_id == state.active_topic_id
+    assert state.model_dump_json() == before
+
+
+@pytest.mark.asyncio
+async def test_standalone_company_query_with_active_project():
+    from app.modules.karen.graph import select_route
+
+    state = make_state()
+    before = state.model_dump_json()
+
+    payload = make_payload(
+        [],
+        intent="company_information",
+        topic_relation="none",
+        target_topic_id=None,
+        retrieval_query="Dark Synapses AI services",
+        requires_technical_analysis=False,
+    )
+
+    message = "What AI services does Dark Synapses offer?"
+
+    result = await ContextResolver(FakeLLM(payload)).resolve(
+        state, message, extract_updates=True,
+    )
+
+    assert select_route(result.resolution) == "company"
+    assert result.resolution.target_topic_id is None
+
+    candidate = apply_topic_update(
+        state, result.resolution, result.topic_update, message,
+    )
+
+    assert candidate == state
+    assert state.model_dump_json() == before
+
+
+@pytest.mark.asyncio
+async def test_recommendation_invalid_analysis_diagnostic():
+    state = make_state()
+    before = state.model_dump_json()
+
+    payload = make_payload(
+        [],
+        requires_technical_analysis=False,
+    )
+
+    result = await ContextResolver(FakeLLM(payload)).resolve(
+        state, "Which service fits my current project?", extract_updates=True,
+    )
+    assert result.resolution.requires_clarification
+    assert result.resolution.target_topic_id is None
+    assert state.model_dump_json() == before
+
+
+@pytest.mark.asyncio
+async def test_company_recommendation_conflicting_update():
+    state = make_state()
+    before = state.model_dump_json()
+
+    payload = make_payload(
+        [make_change()],
+        intent="company_information",
+        topic_relation="none",
+        target_topic_id=None,
+        retrieval_query="Dark Synapses AI services",
+        requires_technical_analysis=False,
+    )
+
+    with pytest.raises(ResolutionError) as caught:
+        await ContextResolver(FakeLLM(payload)).resolve(
+            state, MESSAGE, extract_updates=True,
+        )
+
+    assert caught.value.code == "semantic_consistency_error"
+    assert state.model_dump_json() == before
+
+
+@pytest.mark.asyncio
+async def test_empty_update_recovers_to_clarification():
+    state = make_state()
+    before = state.model_dump_json()
+    result = await ContextResolver(FakeLLM(make_payload([]))).resolve(
+        state, MESSAGE, extract_updates=True,
+    )
+    assert result.resolution.requires_clarification is True
+    assert result.resolution.topic_relation == "unclear"
+    assert result.resolution.target_topic_id is None
+    assert state.model_dump_json() == before
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("missing_field", [True, False])
+async def test_provider_missing_objective_rejected(missing_field):
+    state = make_state()
+    before = state.model_dump_json()
+
+    payload = make_payload(
+        [],
+        retrieval_query="Acoustic model comparison",
+        requires_technical_analysis=True,
+    )
+
+    if missing_field:
+        payload.pop("response_objective")
+    else:
+        payload["response_objective"] = None
+
+    with pytest.raises(ResolutionError) as caught:
+        await ContextResolver(FakeLLM(payload)).resolve(
+            state,
+            "Compare acoustic anomaly detection models.",
+            extract_updates=True,
+        )
+
+    assert caught.value.code == (
+        "invalid_resolution_schema"
+        if missing_field
+        else "missing_response_objective"
+    )
+    assert state.model_dump_json() == before
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("objective", [
+    "technical_guidance",
+    "technical_explanation",
+    "technical_comparison",
+    "feasibility_assessment",
+    "service_recommendation",
+])
+async def test_provider_objective_preserved(objective):
+    state = make_state()
+    before = state.model_dump_json()
+
+    payload = make_payload(
+        [],
+        retrieval_query="Acoustic anomaly detection",
+        requires_technical_analysis=True,
+        response_objective=objective,
+    )
+
+    result = await ContextResolver(FakeLLM(payload)).resolve(
+        state,
+        "Discuss my acoustic anomaly detection project.",
+        extract_updates=True,
+    )
+
+    assert result.resolution.response_objective == objective
+    assert state.model_dump_json() == before
+
+
+@pytest.mark.asyncio
+async def test_provider_fact_update_objective_rejected():
+    state = make_state()
+    before = state.model_dump_json()
+
+    payload = make_payload(
+        [make_change()],
+        requires_technical_analysis=False,
+        response_objective="technical_guidance",
+    )
+
+    with pytest.raises(ResolutionError) as caught:
+        await ContextResolver(FakeLLM(payload)).resolve(
+            state, MESSAGE, extract_updates=True,
+        )
+
+    assert caught.value.code == "semantic_consistency_error"
     assert state.model_dump_json() == before

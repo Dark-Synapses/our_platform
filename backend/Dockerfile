@@ -33,9 +33,28 @@ RUN useradd --create-home appuser && \
     mkdir -p /app/model-cache && \
     chown appuser:appuser /app/model-cache
 
-COPY --chown=appuser:appuser . .
+# Copy only runtime application files and model verifier.
+COPY --chown=appuser:appuser app/ ./app/
+COPY --chown=appuser:appuser scripts/verify_karen_model.py ./scripts/verify_karen_model.py
 
 USER appuser
+
+# Optional production model preparation.
+# Runtime inference remains strictly offline.
+ARG PRELOAD_KAREN_MODEL=false
+
+RUN if [ "$PRELOAD_KAREN_MODEL" = "true" ]; then \
+      test "$INSTALL_KAREN" = "true" && \
+      HF_HUB_DISABLE_TELEMETRY=1 python -c 'from fastembed import TextEmbedding; model = TextEmbedding(model_name="BAAI/bge-small-en-v1.5", cache_dir="/app/model-cache", threads=2, providers=["CPUExecutionProvider"]); vector = next(iter(model.embed(["Karen build verification"]))); assert vector.shape == (384,)' && \
+      HF_HUB_OFFLINE=1 HF_HUB_DISABLE_TELEMETRY=1 python -c 'from fastembed import TextEmbedding; model = TextEmbedding(model_name="BAAI/bge-small-en-v1.5", cache_dir="/app/model-cache", threads=2, providers=["CPUExecutionProvider"], local_files_only=True); vector = next(iter(model.embed(["Karen offline verification"]))); assert vector.shape == (384,); print("KAREN_OFFLINE_MODEL: PASS")'; \
+    fi
+
+
+
+# Reject unexpected embedding model revisions or artifacts.
+RUN if [ "$PRELOAD_KAREN_MODEL" = "true" ]; then \
+      python /app/scripts/verify_karen_model.py; \
+    fi
 
 EXPOSE 10000
 

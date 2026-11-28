@@ -49,6 +49,42 @@ class PendingAction(ContextModel):
     )
 
 
+class ConversationFocus(ContextModel):
+    """Current conversational subject, independent of project memory."""
+
+    model_config = ConfigDict(
+        extra="forbid",
+        strict=True,
+    )
+
+    domain: Literal[
+        "company",
+        "technical",
+        "general",
+        "action",
+    ]
+
+    subject: str = Field(
+        min_length=1,
+        max_length=1000,
+    )
+
+    related_topic_id: str | None = None
+
+    @model_validator(mode="after")
+    def validate_domain(self):
+        if not self.subject.strip():
+            raise ValueError("Empty conversational subject")
+
+        if self.domain == "technical":
+            if not self.related_topic_id:
+                raise ValueError("Technical focus requires a topic")
+        elif self.related_topic_id is not None:
+            raise ValueError("Unexpected focus topic")
+
+        return self
+
+
 class KarenSessionState(ContextModel):
     schema_version: Literal[1] = 1
     session_id: str = Field(default_factory=lambda: uuid4().hex)
@@ -62,6 +98,8 @@ class KarenSessionState(ContextModel):
     )
 
     active_topic_id: str | None = None
+
+    conversation_focus: ConversationFocus | None = None
 
     topics: dict[str, ProjectTopic] = Field(
         default_factory=dict, max_length=10
@@ -103,6 +141,13 @@ class KarenSessionState(ContextModel):
             and self.pending_action.topic_id not in self.topics
         ):
             raise ValueError("Unknown pending action topic")
+
+        if (
+            self.conversation_focus is not None
+            and self.conversation_focus.related_topic_id is not None
+            and self.conversation_focus.related_topic_id not in self.topics
+        ):
+            raise ValueError("Unknown conversation focus topic")
 
         for evidence in self.unresolved_evidence:
             if evidence.topic_id not in self.topics:

@@ -1,10 +1,12 @@
-import { useLocation } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { sendKarenMessage } from "../../lib/karenChatService";
+import { KarenBusyError, sendKarenLiveMessage } from "../../lib/karenLiveApi";
 import "./KarenChat.css";
 
 const avatar = "/images/karen/karen-approved.webp";
-type Message = { id: number; role: "karen" | "visitor"; text: string; at: Date };
+type Message = { id: number; role: "karen" | "visitor"; text: string; at: Date;
+  action?: "contact" | "service_request" | null;
+};
 const intro = "Welcome to Dark Synapses.\nI'm Karen, your interactive assistant.\nHow can I help you today?";
 const topics = ["Our Services", "AI Services", "Cybersecurity", "AI Security", "AI-Powered Security", "Digital Forensics", "Projects", "Contact"];
 export function reply(question: string): string {
@@ -30,6 +32,8 @@ export function KarenChat() {
   const [sending, setSending] = useState(false);
   const [showSuggestions, setShowSuggestions] = useState(true);
   const nextId = useRef(2);
+  const retryAt = useRef(0);
+  const inFlight = useRef(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const isWelcome = messages.length === 1;
@@ -39,17 +43,34 @@ export function KarenChat() {
   useEffect(() => { if (open) inputRef.current?.focus(); }, [open]);
   async function send(text: string) {
     const question = text.trim();
-    if (!question || sending) return;
-    setMessages(prev => [...prev, { id: nextId.current++, role: "visitor", text: question, at: new Date() }]);
+    if (!question || question.length > 2000 || sending) return;
+    if (inFlight.current) return;
+    const remaining = Math.ceil((retryAt.current - Date.now()) / 1000);
+    if (remaining > 0) {
+      setMessages(prev => [...prev, { id: nextId.current++, role: "karen", text: `Please retry in ${remaining} seconds.`, at: new Date() }]);
+      return;
+    }
+    inFlight.current = true;
+    const visitorId = nextId.current++;
+    setMessages(prev => [...prev, { id: visitorId, role: "visitor", text: question, at: new Date() }]);
     setInput("");
     setShowSuggestions(false);
     setSending(true);
     try {
-      const result = await sendKarenMessage(question, reply);
-      setMessages(prev => [...prev, { id: nextId.current++, role: "karen", text: result.reply, at: new Date() }]);
-    } catch {
+      const result = await sendKarenLiveMessage(question);
+      setMessages(prev => [...prev, { id: nextId.current++, role: "karen", text: result.answer,
+        action: result.suggested_action,
+        at: new Date() }]);
+    } catch (error) {
+      setMessages(prev => prev.filter(message => message.id !== visitorId));
+      setInput(current => current || question);
+      if (error instanceof KarenBusyError) {
+        retryAt.current = Date.now() + error.retryAfter * 1000;
+        setMessages(prev => [...prev, { id: nextId.current++, role: "karen", text: `Karen is busy. Please retry in ${error.retryAfter} seconds.`, at: new Date() }]);
+        return;
+      }
       setMessages(prev => [...prev, { id: nextId.current++, role: "karen", text: "Sorry, I couldn't respond just now. Please try again.", at: new Date() }]);
-    } finally { setSending(false); }
+    } finally { inFlight.current = false; setSending(false); }
   }
   function submit(e: FormEvent<HTMLFormElement>) { e.preventDefault(); void send(input); }
   if (location.pathname.startsWith("/security-researcher")) return null;
@@ -66,7 +87,22 @@ export function KarenChat() {
           {m.role === "karen" && <img className="karen-inline-avatar" src={avatar} alt="" />}
           <div className="karen-message-body">
             <div className="karen-message-meta"><span>{m.role === "karen" ? "KAREN ›" : "YOU ›"}</span><time dateTime={m.at.toISOString()}>{clock(m.at)}</time></div>
-            <div className="karen-bubble">{m.text}</div>
+            <div className="karen-bubble" dir="auto">{m.text}</div>
+            {m.action && (
+              <Link
+                className="karen-action-link"
+                to={
+                  m.action === "contact"
+                    ? "/contact"
+                    : "/service-requests"
+                }
+                onClick={() => setOpen(false)}
+              >
+                {m.action === "contact"
+                  ? "Contact our team"
+                  : "Request a service"}
+              </Link>
+            )}
           </div>
         </div>)}
         {sending && <div className="karen-typing" role="status">KAREN › typing…</div>}
@@ -79,7 +115,7 @@ export function KarenChat() {
         {!isWelcome && <button className="karen-toggle-questions" type="button" onClick={() => setShowSuggestions(v => !v)} aria-expanded={showSuggestions}>{showSuggestions ? "− Hide questions" : "+ Suggested questions"}</button>}
         <form className="karen-form" onSubmit={submit}>
           <span className="karen-prompt" aria-hidden="true">›</span>
-          <input ref={inputRef} value={input} onChange={e => setInput(e.target.value)} aria-label="Ask Karen" placeholder="Ask Karen anything..." />
+          <input maxLength={2000} dir="auto" ref={inputRef} value={input} onChange={e => setInput(e.target.value)} aria-label="Ask Karen" placeholder="Ask Karen anything..." />
           <button type="submit" disabled={!input.trim() || sending} aria-label="Send message"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg></button>
         </form>
       </div>

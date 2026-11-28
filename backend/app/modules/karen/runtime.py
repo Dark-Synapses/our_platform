@@ -39,7 +39,15 @@ class KarenRuntime:
             c.karen_redis_url, socket_connect_timeout=5, socket_timeout=5
         )
         try:
-            qdrant = QdrantClient(url=c.karen_qdrant_url, timeout=5)
+            qdrant = QdrantClient(
+                url=c.karen_qdrant_url,
+                api_key=(
+                    c.karen_qdrant_api_key.get_secret_value()
+                    if c.karen_qdrant_api_key
+                    else None
+                ),
+                timeout=5,
+            )
         except Exception:
             redis.close()
             raise
